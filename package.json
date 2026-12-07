@@ -1,0 +1,14 @@
+{
+  "name": "ai-app-prod-rescue",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Zero-dependency static security and production-readiness scanner + 72-hour hardening checklist for AI-built SaaS apps.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/scanner.test.ts",
+    "scan": "node src/cli.ts ."
+  },
+  "engines": {
+    "node": ">=22.6.0"
+  }
+}
