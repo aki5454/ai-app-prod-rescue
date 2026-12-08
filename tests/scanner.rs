@@ -68,3 +68,14 @@ fn flags_p0_hardcoded_secret_sql_interpolation_and_unverified_stripe_webhook() {
     let json = format_json_report(&report);
     assert!(json.contains("\"HARDCODED_PROVIDER_KEY\""));
 }
+
+#[test]
+fn handles_multibyte_utf8_near_sql_window_without_panicking() {
+    let dir = make_temp_dir("rescue-utf8");
+    let jp_comment = "SELECT * FROM docs WHERE note = '日本語の長いテスト文字列を使って80バイト境界を確実に跨ぐ検証ケースです'";
+    fs::write(dir.join("jp.ts"), format!("{jp_comment}\n")).unwrap();
+
+    let report = scan_repository(&dir).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(report.p0_count, 0);
+}

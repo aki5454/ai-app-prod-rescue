@@ -229,7 +229,10 @@ fn has_sql_template_interpolation(line: &str) -> bool {
                 && after_kw < bytes.len()
                 && bytes[after_kw].is_ascii_whitespace()
             {
-                let window_end = (after_kw + 80).min(line.len());
+                let mut window_end = (after_kw + 80).min(line.len());
+                while window_end < line.len() && !line.is_char_boundary(window_end) {
+                    window_end += 1;
+                }
                 let slice = &line[after_kw..window_end];
                 if let Some(interp) = slice.find("${") {
                     if slice[interp + 2..].contains('}') {
