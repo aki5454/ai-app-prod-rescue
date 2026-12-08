@@ -1,0 +1,10 @@
+[package]
+name = "ai-app-prod-rescue"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.75"
+description = "Zero-dependency Rust static security scanner and 72-hour production hardening checklist for AI-built SaaS repositories"
+license = "MIT"
+repository = "https://github.com/aki5454/ai-app-prod-rescue"
+
+[dependencies]
