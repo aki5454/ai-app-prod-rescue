@@ -272,6 +272,8 @@ fn has_wildcard_cors(line: &str) -> bool {
                 .trim_end()
                 .to_ascii_lowercase();
             lower_before.ends_with(".setheader(")
+                || lower_before.ends_with(".set_header(")
+                || lower_before.ends_with(".send_header(")
                 || lower_before.ends_with(".set(")
                 || lower_before.ends_with(".header(")
                 || lower_before.ends_with(".append(")

@@ -96,10 +96,15 @@ fn handles_multibyte_utf8_long_sql_non_utf8_and_cors_get_without_false_positives
     )
     .unwrap();
 
-    // Setter call with wildcard CORS MUST trigger P1.
+    // Setter calls with wildcard CORS (Node/Python stdlib) MUST trigger P1.
     fs::write(
         dir.join("set_cors.ts"),
         "res.setHeader('Access-Control-Allow-Origin', '*');\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("send_cors.py"),
+        "self.send_header(\"Access-Control-Allow-Origin\", \"*\")\n",
     )
     .unwrap();
 
@@ -121,6 +126,7 @@ fn handles_multibyte_utf8_long_sql_non_utf8_and_cors_get_without_false_positives
     assert!(by_file_rule.contains(&("long_sql.ts", "SQL_TEMPLATE_INTERPOLATION")));
     assert!(by_file_rule.contains(&("legacy_cp932.py", "HARDCODED_PROVIDER_KEY")));
     assert!(by_file_rule.contains(&("set_cors.ts", "WILDCARD_CORS_WITH_CREDENTIALS")));
+    assert!(by_file_rule.contains(&("send_cors.py", "WILDCARD_CORS_WITH_CREDENTIALS")));
     assert!(!by_file_rule.contains(&("routes.ts", "UNVERIFIED_STRIPE_WEBHOOK")));
     assert!(!by_file_rule.contains(&("read_cors.py", "WILDCARD_CORS_WITH_CREDENTIALS")));
     assert!(!by_file_rule.contains(&("jp_safe.ts", "SQL_TEMPLATE_INTERPOLATION")));
