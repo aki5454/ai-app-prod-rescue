@@ -21,7 +21,14 @@ fn main() {
                 eprintln!("Usage: ai-app-prod-rescue [target_dir] [--json]");
                 process::exit(2);
             }
-            path => target = Some(PathBuf::from(path)),
+            path => {
+                if target.is_some() {
+                    eprintln!("Too many positional arguments: '{path}'");
+                    eprintln!("Usage: ai-app-prod-rescue [target_dir] [--json]");
+                    process::exit(2);
+                }
+                target = Some(PathBuf::from(path));
+            }
         }
     }
 

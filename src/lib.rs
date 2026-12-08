@@ -229,15 +229,21 @@ fn has_sql_template_interpolation(line: &str) -> bool {
                 && after_kw < bytes.len()
                 && bytes[after_kw].is_ascii_whitespace()
             {
-                let mut window_end = (after_kw + 80).min(line.len());
-                while window_end < line.len() && !line.is_char_boundary(window_end) {
-                    window_end += 1;
-                }
-                let slice = &line[after_kw..window_end];
-                if let Some(interp) = slice.find("${") {
-                    if slice[interp + 2..].contains('}') {
+                // Match `${` starting within 80 UTF-16 code units after the keyword whitespace,
+                // and allow the closing `}` anywhere later on the same line.
+                let tail = &line[after_kw..];
+                let mut search_from = 0;
+                while let Some(rel_interp) = tail[search_from..].find("${") {
+                    let interp_byte = search_from + rel_interp;
+                    let utf16_before: usize =
+                        tail[..interp_byte].chars().map(char::len_utf16).sum();
+                    if utf16_before > 81 {
+                        break;
+                    }
+                    if tail[interp_byte + 2..].contains('}') {
                         return true;
                     }
+                    search_from = interp_byte + 2;
                 }
             }
             idx = after_kw;
@@ -250,7 +256,9 @@ fn has_wildcard_cors(line: &str) -> bool {
     let header = ["Access-Control-", "Allow-Origin"].concat();
     let mut offset = 0;
     while let Some(pos) = line[offset..].find(&header) {
-        let mut rest = &line[offset + pos + header.len()..];
+        let abs_pos = offset + pos;
+        let before = line[..abs_pos].trim_end();
+        let mut rest = &line[abs_pos + header.len()..];
         if let Some(stripped) = rest.strip_prefix('"').or_else(|| rest.strip_prefix('\'')) {
             rest = stripped;
         }
@@ -258,17 +266,33 @@ fn has_wildcard_cors(line: &str) -> bool {
         if let Some(stripped) = rest.strip_prefix(']') {
             rest = stripped.trim_start();
         }
-        if let Some(after_op) = rest
+        let is_setter_call = {
+            let lower_before = before
+                .trim_end_matches(['"', '\''])
+                .trim_end()
+                .to_ascii_lowercase();
+            lower_before.ends_with(".setheader(")
+                || lower_before.ends_with(".set(")
+                || lower_before.ends_with(".header(")
+                || lower_before.ends_with(".append(")
+        };
+        let after_op = rest
             .strip_prefix(':')
             .or_else(|| rest.strip_prefix('='))
-            .or_else(|| rest.strip_prefix(','))
-        {
+            .or_else(|| {
+                if is_setter_call {
+                    rest.strip_prefix(',')
+                } else {
+                    None
+                }
+            });
+        if let Some(after_op) = after_op {
             let val = after_op.trim_start();
             if val.starts_with("\"*\"") || val.starts_with("'*'") {
                 return true;
             }
         }
-        offset += pos + header.len();
+        offset = abs_pos + header.len();
     }
     false
 }
@@ -281,8 +305,10 @@ fn has_unverified_stripe_webhook(rel_path: &str, content: &str) -> bool {
     let lower = content.to_ascii_lowercase();
     let stripe_kw = ["str", "ipe"].concat();
     let webhook_kw = ["web", "hook"].concat();
-    let has_both = lower.contains(&stripe_kw) && lower.contains(&webhook_kw);
-    if !has_both {
+    let has_same_line = lower
+        .lines()
+        .any(|line| line.contains(&stripe_kw) && line.contains(&webhook_kw));
+    if !has_same_line {
         return false;
     }
     let verify_a = ["construct", "event"].concat();
@@ -370,9 +396,10 @@ pub fn scan_repository(root_dir: &Path) -> Result<ScanReport, String> {
             continue;
         }
 
-        let Ok(content) = fs::read_to_string(file) else {
+        let Ok(raw_bytes) = fs::read(file) else {
             continue;
         };
+        let content = String::from_utf8_lossy(&raw_bytes);
 
         for (idx, line_text) in content.lines().enumerate() {
             let line_no = idx + 1;

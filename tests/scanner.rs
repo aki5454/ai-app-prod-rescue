@@ -70,12 +70,58 @@ fn flags_p0_hardcoded_secret_sql_interpolation_and_unverified_stripe_webhook() {
 }
 
 #[test]
-fn handles_multibyte_utf8_near_sql_window_without_panicking() {
-    let dir = make_temp_dir("rescue-utf8");
-    let jp_comment = "SELECT * FROM docs WHERE note = '日本語の長いテスト文字列を使って80バイト境界を確実に跨ぐ検証ケースです'";
-    fs::write(dir.join("jp.ts"), format!("{jp_comment}\n")).unwrap();
+fn handles_multibyte_utf8_long_sql_non_utf8_and_cors_get_without_false_positives() {
+    let dir = make_temp_dir("rescue-edge-cases");
+
+    // Multibyte UTF-8 line where byte 86 is mid-character.
+    let jp_sql = format!("SELECT {}", "あ".repeat(27));
+    assert!(!jp_sql.is_char_boundary(86));
+    fs::write(dir.join("jp_safe.ts"), format!("{jp_sql}\n")).unwrap();
+
+    // Closing `}` past 80 bytes while `${` starts within 80 UTF-16 units must still be flagged.
+    let long_sql = "const q = `SELECT invoice_id, customer_id, created_at FROM invoices WHERE customer_id = ${customerId}`;\n";
+    fs::write(dir.join("long_sql.ts"), long_sql).unwrap();
+
+    // Unrelated stripe checkout + separate service webhook on different lines must NOT false-positive.
+    fs::write(
+        dir.join("routes.ts"),
+        "app.post('/billing', handleStripeCheckout);\napp.post('/github', handleGithubWebhook);\n",
+    )
+    .unwrap();
+
+    // Reading CORS header with default fallback must NOT trigger wildcard CORS P1.
+    fs::write(
+        dir.join("read_cors.py"),
+        "origin = headers.get(\"Access-Control-Allow-Origin\", \"*\")\n",
+    )
+    .unwrap();
+
+    // Setter call with wildcard CORS MUST trigger P1.
+    fs::write(
+        dir.join("set_cors.ts"),
+        "res.setHeader('Access-Control-Allow-Origin', '*');\n",
+    )
+    .unwrap();
+
+    // Non-UTF-8 (e.g. Shift-JIS/CP932) comment alongside an ASCII P0 secret must still be scanned.
+    let mut cp932 = b"# \x93\xfa\x96\x7b\x8c\xea\nAPI_KEY = \"".to_vec();
+    cp932.extend_from_slice(b"sk_live_");
+    cp932.extend_from_slice(b"abcdef1234567890abcd\"\n");
+    fs::write(dir.join("legacy_cp932.py"), cp932).unwrap();
 
     let report = scan_repository(&dir).unwrap();
     fs::remove_dir_all(&dir).unwrap();
-    assert_eq!(report.p0_count, 0);
+
+    let by_file_rule: HashSet<(&str, &str)> = report
+        .findings
+        .iter()
+        .map(|f| (f.file.as_str(), f.rule_id))
+        .collect();
+
+    assert!(by_file_rule.contains(&("long_sql.ts", "SQL_TEMPLATE_INTERPOLATION")));
+    assert!(by_file_rule.contains(&("legacy_cp932.py", "HARDCODED_PROVIDER_KEY")));
+    assert!(by_file_rule.contains(&("set_cors.ts", "WILDCARD_CORS_WITH_CREDENTIALS")));
+    assert!(!by_file_rule.contains(&("routes.ts", "UNVERIFIED_STRIPE_WEBHOOK")));
+    assert!(!by_file_rule.contains(&("read_cors.py", "WILDCARD_CORS_WITH_CREDENTIALS")));
+    assert!(!by_file_rule.contains(&("jp_safe.ts", "SQL_TEMPLATE_INTERPOLATION")));
 }
